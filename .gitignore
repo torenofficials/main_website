@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.vercel/
+.env
+.env.*
+!.env.example
+dist/
+build/
+tsconfig.tsbuildinfodata/inquiries.json

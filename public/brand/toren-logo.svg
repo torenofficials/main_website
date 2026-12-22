@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 48" fill="none" role="img" aria-label="TOREN Software Solutions">
+  <!-- Geometric T+R Monogram Symbol -->
+  <g transform="translate(2, 4)">
+    <polygon points="8,0 32,0 40,8 40,32 32,40 8,40 0,32 0,8" stroke="#C8A75B" stroke-width="2" fill="none" />
+    <path d="M10 11H30V15.5H22.25V29H17.75V15.5H10V11Z" fill="#C8A75B" />
+    <path d="M24 19.5H28.5L31 29H26.8L24 19.5Z" fill="#C8A75B" />
+  </g>
+  <!-- TOREN Wordmark -->
+  <text x="54" y="27" fill="#FFFFFF" font-family="'Oswald', 'Arial Narrow', sans-serif" font-size="22" font-weight="600" letter-spacing="4.5">TOREN</text>
+  <text x="55" y="40" fill="#B8B5B0" font-family="'Oswald', 'Arial Narrow', sans-serif" font-size="8.5" font-weight="400" letter-spacing="3.2">SOFTWARE SOLUTIONS</text>
+</svg>
