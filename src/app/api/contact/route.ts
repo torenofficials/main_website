@@ -55,7 +55,7 @@ async function sendNotificationEmail(inquiry: InquiryRecord): Promise<{
   reason?: string;
 }> {
   const apiKey = process.env.RESEND_API_KEY;
-  const recipient = process.env.TOREN_INQUIRY_EMAIL || 'hello@toren.dev';
+  const recipient = process.env.TOREN_INQUIRY_EMAIL || 'torrenofficials@gmail.com';
   const fromAddress = process.env.RESEND_FROM_EMAIL || 'TOREN Inquiries <onboarding@resend.dev>';
 
   if (!apiKey) {
