@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { promises as fs } from 'fs';
-import path from 'path';
-import crypto from 'crypto';
+import { getSupabaseServerClient } from '@/lib/supabase/server';
 
 export type InquiryStatus = 'New' | 'In Progress' | 'Completed' | 'Rejected';
 
@@ -15,23 +13,25 @@ interface ContactPayload {
   source?: 'full-form' | 'quick-banner';
 }
 
-export interface StoredInquiry {
+interface InquiryRecord {
   id: string;
   name: string;
   email: string;
   phone: string;
-  projectType: string;
+  project_type: string;
   requirements: string;
   source: string;
   status: InquiryStatus;
-  createdAt: string;
+  created_at: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const DATA_DIR = path.join(process.cwd(), 'data');
-const INQUIRIES_FILE = path.join(DATA_DIR, 'inquiries.json');
 
-// Simple in-memory rate limiter (max 5 submissions per minute per IP)
+/**
+ * In-memory rate limiter (max 5 submissions per minute per IP).
+ * LIMITATION: In serverless/multi-instance deployments, memory is not shared
+ * across instances; this provides best-effort per-instance protection only.
+ */
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 5;
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -50,24 +50,7 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
-async function readInquiries(): Promise<StoredInquiry[]> {
-  try {
-    const raw = await fs.readFile(INQUIRIES_FILE, 'utf-8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-async function persistInquiry(inquiry: StoredInquiry): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const existing = await readInquiries();
-  existing.push(inquiry);
-  await fs.writeFile(INQUIRIES_FILE, JSON.stringify(existing, null, 2), 'utf-8');
-}
-
-async function sendNotificationEmail(inquiry: StoredInquiry): Promise<{
+async function sendNotificationEmail(inquiry: InquiryRecord): Promise<{
   sent: boolean;
   reason?: string;
 }> {
@@ -76,51 +59,47 @@ async function sendNotificationEmail(inquiry: StoredInquiry): Promise<{
   const fromAddress = process.env.RESEND_FROM_EMAIL || 'TOREN Inquiries <onboarding@resend.dev>';
 
   if (!apiKey) {
-    return { sent: false, reason: 'RESEND_API_KEY is not configured.' };
+    return { sent: false, reason: 'Email notification is not configured.' };
   }
 
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: fromAddress,
-      to: [recipient],
-      reply_to: inquiry.email,
-      subject: `[TOREN Inquiry] ${inquiry.projectType} — ${inquiry.name}`,
-      text: [
-        `New TOREN Project Inquiry`,
-        `ID: ${inquiry.id}`,
-        `Status: ${inquiry.status}`,
-        `Submitted: ${inquiry.createdAt}`,
-        ``,
-        `Name: ${inquiry.name}`,
-        `Email: ${inquiry.email}`,
-        `Project Type: ${inquiry.projectType}`,
-        ``,
-        `Requirements:`,
-        inquiry.requirements,
-      ].join('\n'),
-    }),
-  });
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromAddress,
+        to: [recipient],
+        reply_to: inquiry.email,
+        subject: `[TOREN Inquiry] ${inquiry.project_type} — ${inquiry.name}`,
+        text: [
+          `New TOREN Project Inquiry`,
+          `ID: ${inquiry.id}`,
+          `Status: ${inquiry.status}`,
+          `Submitted: ${inquiry.created_at}`,
+          ``,
+          `Name: ${inquiry.name}`,
+          `Email: ${inquiry.email}`,
+          `Project Type: ${inquiry.project_type}`,
+          ``,
+          `Requirements:`,
+          inquiry.requirements,
+        ].join('\n'),
+      }),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    return { sent: false, reason: `Resend error (${res.status}): ${errText}` };
+    if (!res.ok) {
+      console.error(`Resend API error (${res.status})`);
+      return { sent: false, reason: 'Email notification could not be delivered.' };
+    }
+
+    return { sent: true };
+  } catch (err) {
+    console.error('Resend request failed:', err);
+    return { sent: false, reason: 'Email notification could not be delivered.' };
   }
-
-  return { sent: true };
-}
-
-export async function GET() {
-  const inquiries = await readInquiries();
-  return NextResponse.json({
-    ok: true,
-    count: inquiries.length,
-    inquiries: [...inquiries].reverse(),
-  });
 }
 
 export async function POST(request: NextRequest) {
@@ -185,27 +164,39 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const inquiry: StoredInquiry = {
-      id: crypto.randomUUID(),
+    const supabase = getSupabaseServerClient();
+    const insertPayload = {
       name: name || 'Quick Consultation Request',
       email,
       phone,
-      projectType: projectType || 'General Inquiry',
+      project_type: projectType || 'General Inquiry',
       requirements: requirements || 'Requested a consultation via quick banner.',
       source,
-      status: 'New',
-      createdAt: new Date().toISOString(),
+      status: 'New' as InquiryStatus,
     };
 
-    await persistInquiry(inquiry);
+    const { data, error } = await supabase
+      .from('inquiries')
+      .insert(insertPayload)
+      .select('id, name, email, phone, project_type, requirements, source, status, created_at')
+      .single();
 
-    const emailResult = await sendNotificationEmail(inquiry);
+    if (error || !data) {
+      console.error('Supabase insert error:', error);
+      return NextResponse.json(
+        { ok: false, error: 'Unable to save your inquiry right now. Please try again.' },
+        { status: 500 }
+      );
+    }
+
+    const savedInquiry = data as InquiryRecord;
+    const emailResult = await sendNotificationEmail(savedInquiry);
 
     return NextResponse.json(
       {
         ok: true,
-        id: inquiry.id,
-        status: inquiry.status,
+        id: savedInquiry.id,
+        status: savedInquiry.status,
         emailSent: emailResult.sent,
         emailNotice: emailResult.sent ? undefined : emailResult.reason,
         message: emailResult.sent
