@@ -47,7 +47,7 @@ export const TOREN_BRAND = {
   philosophyTitle: 'BUILT WITH PURPOSE.',
   philosophyBody:
     'We believe great software begins with understanding real problems. Our approach combines engineering discipline, thoughtful design, and continuous innovation to build products that deliver lasting value.',
-  email: 'hello@toren.dev',
+  email: 'torenofficials@gmail.com',
   location: 'Remote-First • Global Product Engineering',
   availability: 'Building & Partnering on New Products',
 };
